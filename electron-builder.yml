@@ -1,5 +1,5 @@
-appId: 'HastaStudiosLauncher'
-productName: 'Hasta Studios Launcher'
+appId: 'com.cantheris.catherislauncher'
+productName: 'Catheris Launcher'
 artifactName: '${productName}-setup-${version}.${ext}'
 
 copyright: 'Copyright © 2018-2024 Shisuys'
