@@ -8,6 +8,8 @@ const { Type }              = require('helios-distribution-types')
 const os                    = require('os')
 const path                  = require('path')
 
+const NeoForge = require('./neoforge')
+
 const ConfigManager            = require('./configmanager')
 
 const logger = LoggerUtil.getLogger('ProcessBuilder')
@@ -36,6 +38,7 @@ class ProcessBuilder {
         this.llDir = path.join(this.gameDir, 'liteloaderModList.json')
         this.libPath = path.join(this.commonDir, 'libraries')
 
+        this.usingNeoForge = distroServer.rawServer.modLoader === 'neoforge'
         this.usingLiteLoader = false
         this.usingFabricLoader = false
         this.llPath = null
@@ -64,14 +67,15 @@ class ProcessBuilder {
         }
         
         const uberModArr = modObj.fMods.concat(modObj.lMods)
+        if(this.usingNeoForge) NeoForge.syncMods(this.gameDir, uberModArr)
         let args = this.constructJVMArguments(uberModArr, tempNativePath)
 
-        if(mcVersionAtLeast('1.13', this.server.rawServer.minecraftVersion)){
+        if(!this.usingNeoForge && mcVersionAtLeast('1.13', this.server.rawServer.minecraftVersion)){
             //args = args.concat(this.constructModArguments(modObj.fMods))
             args = args.concat(this.constructModList(modObj.fMods))
         }
 
-        logger.info('Launch Arguments:', args)
+        logger.info('Starting Minecraft process.')
 
         const child = child_process.spawn(ConfigManager.getJavaExecutable(this.server.rawServer.id), args, {
             cwd: this.gameDir,
@@ -343,6 +347,40 @@ class ProcessBuilder {
      * @returns {Array.<string>} An array containing the full JVM arguments for this process.
      */
     constructJVMArguments(mods, tempNativePath){
+        if(this.usingNeoForge){
+            const config = this.server.rawServer.id
+            const variables = {
+                library_directory: this.libPath,
+                classpath_separator: ProcessBuilder.getClasspathSeparator(),
+                classpath: this.classpathArg(mods, tempNativePath).join(ProcessBuilder.getClasspathSeparator()),
+                natives_directory: tempNativePath,
+                version_name: this.modManifest.id,
+                game_directory: this.gameDir,
+                assets_root: path.join(this.commonDir, 'assets'),
+                assets_index_name: this.vanillaManifest.assets,
+                auth_player_name: this.authUser.displayName.trim(),
+                auth_uuid: this.authUser.uuid.trim(),
+                auth_access_token: this.authUser.accessToken,
+                clientid: this.authUser.clientId || '0',
+                auth_xuid: this.authUser.xuid || '0',
+                user_type: this.authUser.type === 'microsoft' ? 'msa' : 'mojang',
+                user_properties: '{}',
+                version_type: this.vanillaManifest.type,
+                launcher_name: 'CTSMP',
+                launcher_version: this.launcherVersion,
+                resolution_width: ConfigManager.getGameWidth(),
+                resolution_height: ConfigManager.getGameHeight()
+            }
+            const features = { has_custom_resolution: !ConfigManager.getFullscreen() }
+            const jvm = NeoForge.expandArguments(this.vanillaManifest.arguments.jvm, variables, features)
+            jvm.push(...NeoForge.expandArguments(this.modManifest.arguments.jvm, variables, features))
+            jvm.push('-Xmx' + ConfigManager.getMaxRAM(config), '-Xms' + ConfigManager.getMinRAM(config))
+            jvm.push(...ConfigManager.getJVMOptions(config), this.modManifest.mainClass)
+            jvm.push(...NeoForge.expandArguments(this.vanillaManifest.arguments.game, variables, features))
+            jvm.push(...NeoForge.expandArguments(this.modManifest.arguments.game, variables, features))
+            this._processAutoConnectArg(jvm)
+            return jvm
+        }
         if(mcVersionAtLeast('1.13', this.server.rawServer.minecraftVersion)){
             return this._constructJVMArguments113(mods, tempNativePath)
         } else {

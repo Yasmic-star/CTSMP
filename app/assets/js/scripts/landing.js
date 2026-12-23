@@ -463,6 +463,20 @@ async function dlAsync(login = true) {
         loggerLaunchSuite.info('No invalid files, skipping download.')
     }
 
+    if(serv.rawServer.modLoader === 'neoforge'){
+        try {
+            setLaunchDetails('Instalando NeoForge...')
+            await require('./assets/js/neoforge-installer').ensureNeoForgeClient(
+                ConfigManager.getCommonDirectory(), ConfigManager.getJavaExecutable(serv.rawServer.id))
+            await require('./assets/js/neoforge-defaults').installDefaults(
+                require('path').join(ConfigManager.getInstanceDirectory(), serv.rawServer.id), serv.rawServer.defaults)
+        } catch(err) {
+            fullRepairModule.destroyReceiver()
+            loggerLaunchSuite.error('NeoForge installation failed.', err)
+            showLaunchFailure('NeoForge', err.message)
+            return
+        }
+    }
     // Remove download bar.
     remote.getCurrentWindow().setProgressBar(-1)
 
@@ -955,3 +969,4 @@ async function loadNews(){
 
     return await promise
 }
+
